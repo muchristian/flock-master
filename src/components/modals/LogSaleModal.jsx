@@ -1,15 +1,17 @@
 import { useEffect, useState } from 'react';
 import Modal from '../widgets/Modal.jsx';
 import TagPicker from '../widgets/TagPicker.jsx';
-import { SALES_TYPES, SALES_TAGS, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
+import { SALES_TYPES, SALES_TAGS, TRANSACTION_TYPES, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
 import { nowLocalDatetime } from '../../lib/helpers.js';
 
 function makeInitial(batchId) {
   return {
     batchId: batchId || '',
     saleType: 'Eggs',
+    transactionType: 'Eggs',
     tags: [],
     buyer: '',
+    phoneNumber: '',
     datetime: nowLocalDatetime(),
     quantity: '',
     price: '',
@@ -43,19 +45,33 @@ export default function LogSaleModal({ open, onClose, onSave, batches, defaultBa
             </select>
           </div>
           <div>
-            <label className="block text-xs font-semibold text-content-muted mb-1">Flock Batch (Optional)</label>
-            <select value={form.batchId} onChange={set('batchId')} className="input">
-              <option value="">General (No Batch)</option>
-              <option value={ALL_BATCHES}>{ALL_BATCHES_LABEL} — split evenly</option>
-              {batches.map((b) => (
-                <option key={b.id} value={b.id}>{b.name}</option>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Transaction Type</label>
+            <select value={form.transactionType} onChange={set('transactionType')} className="input">
+              {[...new Set([...TRANSACTION_TYPES, form.transactionType])].filter(Boolean).map((t) => (
+                <option key={t} value={t}>{t}</option>
               ))}
             </select>
           </div>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-content-muted mb-1">Buyer / Customer Name</label>
-          <input type="text" required value={form.buyer} onChange={set('buyer')} placeholder="e.g. Eric, Hotel Kigali" className="input" />
+          <label className="block text-xs font-semibold text-content-muted mb-1">Flock Batch (Optional)</label>
+          <select value={form.batchId} onChange={set('batchId')} className="input">
+            <option value="">General (No Batch)</option>
+            <option value={ALL_BATCHES}>{ALL_BATCHES_LABEL} — split evenly</option>
+            {batches.map((b) => (
+              <option key={b.id} value={b.id}>{b.name}</option>
+            ))}
+          </select>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Buyer / Customer Name</label>
+            <input type="text" required value={form.buyer} onChange={set('buyer')} placeholder="e.g. Eric, Hotel Kigali" className="input" />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Phone Number (optional)</label>
+            <input type="tel" value={form.phoneNumber} onChange={set('phoneNumber')} placeholder="e.g. 0788123456" className="input" />
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
           <div>

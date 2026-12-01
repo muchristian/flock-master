@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react';
 import Modal from '../widgets/Modal.jsx';
 import TagPicker from '../widgets/TagPicker.jsx';
-import { EXPENSE_CATEGORIES_FORM, EXPENSE_TAGS, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
-import { todayISO, formatMoney } from '../../lib/helpers.js';
+
+import { EXPENSE_CATEGORIES_FORM, EXPENSE_TAGS, TRANSACTION_TYPES, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
+import { nowLocalDatetime, toDatetimeLocal, formatMoney } from '../../lib/helpers.js';
 
 function makeInitial(batchId) {
-  return { date: todayISO(), amount: '', category: 'Feed', tags: [], batchId: batchId || '', desc: '' };
+  return {
+    datetime: nowLocalDatetime(),
+    amount: '',
+    transactionType: 'Eggs',
+    fee: '',
+    category: 'Feeds',
+    tags: [],
+    batchId: batchId || '',
+    phoneNumber: '',
+    desc: '',
+  };
 }
 
 export default function LogExpenseModal({ open, onClose, onSave, batches, defaultBatchId = '' }) {
@@ -18,7 +29,7 @@ export default function LogExpenseModal({ open, onClose, onSave, batches, defaul
 
   const submit = (e) => {
     e.preventDefault();
-    onSave(form);
+    onSave({ ...form, date: form.datetime });
     onClose();
   };
 
@@ -27,22 +38,29 @@ export default function LogExpenseModal({ open, onClose, onSave, batches, defaul
       <form onSubmit={submit} className="space-y-3">
         <div className="grid grid-cols-2 gap-3">
           <div>
-            <label className="block text-xs font-semibold text-content-muted mb-1">Date</label>
-            <input type="date" required value={form.date} onChange={set('date')} className="input" />
+            <label className="block text-xs font-semibold text-content-muted mb-1">Date &amp; Time</label>
+            <input type="datetime-local" required value={toDatetimeLocal(form.datetime)} onChange={set('datetime')} className="input text-xs" />
           </div>
           <div>
             <label className="block text-xs font-semibold text-content-muted mb-1">Amount (RWF)</label>
             <input type="number" min="1" required value={form.amount} onChange={set('amount')} placeholder="25000" className="input" />
           </div>
         </div>
-        <div>
-          <label className="block text-xs font-semibold text-content-muted mb-1">Expense Category</label>
-          <select value={form.category} onChange={set('category')} className="input">
-            {EXPENSE_CATEGORIES_FORM.map((c) => (
-              <option key={c} value={c}>{c}</option>
-            ))}
-          </select>
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Expense Category</label>
+            <select value={form.category} onChange={set('category')} className="input">
+              {EXPENSE_CATEGORIES_FORM.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Fee (RWF, optional)</label>
+            <input type="number" min="0" value={form.fee} onChange={set('fee')} placeholder="0" className="input" />
+          </div>
         </div>
+        <div className="grid grid-cols-2 gap-3">
         <div>
           <label className="block text-xs font-semibold text-content-muted mb-1">Tags (Optional)</label>
           <TagPicker
@@ -51,6 +69,15 @@ export default function LogExpenseModal({ open, onClose, onSave, batches, defaul
             onChange={(tags) => setForm((f) => ({ ...f, tags }))}
             emptyText="No tags selected — click any tag to add it."
           />
+        </div>
+        <div>
+            <label className="block text-xs font-semibold text-content-muted mb-1">Transaction Type</label>
+            <select value={form.transactionType} onChange={set('transactionType')} className="input">
+              {[...new Set([...TRANSACTION_TYPES, form.transactionType])].filter(Boolean).map((t) => (
+                <option key={t} value={t}>{t}</option>
+              ))}
+            </select>
+          </div>
         </div>
         <div>
           <label className="block text-xs font-semibold text-content-muted mb-1">Tag Specific Batch (Optional)</label>

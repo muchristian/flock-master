@@ -209,7 +209,13 @@ export function FarmProvider({ children }) {
                 ...b,
                 calendar: [
                   ...(b.calendar || []),
-                  { id: uid(), date, notes: notes.trim(), mortality: Math.max(0, parseInt(mortality, 10) || 0) },
+                  {
+                    id: uid(),
+                    datetime: date,
+                    date: String(date || '').slice(0, 10),
+                    notes: notes.trim(),
+                    mortality: Math.max(0, parseInt(mortality, 10) || 0),
+                  },
                 ],
               }
             : b
@@ -227,10 +233,14 @@ export function FarmProvider({ children }) {
         batchId: payload.batchId,
         saleType: payload.saleType || 'Eggs',
         tags: payload.tags || [],
-        buyer: payload.buyer.trim(),
+        buyer: (payload.buyer || '').trim(),
         datetime: payload.datetime,
         quantity: Math.max(0.01, parseFloat(payload.quantity) || 0.01),
         price: Math.max(0, parseFloat(payload.price) || 0),
+        // Extra attributes mirrored from the transaction ledger (optional).
+        phoneNumber: (payload.phoneNumber || '').trim(),
+
+        transactionType: payload.transactionType || payload.saleType || 'Eggs',
       };
       updateData((prev) => ({ ...prev, sales: [...prev.sales, sale] }));
       return sale;
@@ -243,12 +253,19 @@ export function FarmProvider({ children }) {
     (payload) => {
       const expense = {
         id: uid(),
-        date: payload.date,
+        // Store a full datetime so it sorts/filters correctly. Falls back to
+        // midnight when only a date was supplied.
+        datetime: payload.datetime || payload.date || '',
+        date: (payload.datetime || payload.date || '').slice(0, 10),
         category: payload.category,
         tags: payload.tags || [],
         amount: Math.max(0, parseFloat(payload.amount) || 0),
         batchId: payload.batchId || '',
-        desc: payload.desc.trim(),
+        desc: (payload.desc || '').trim(),
+        // Extra attributes mirrored from the transaction ledger (optional).
+        phoneNumber: (payload.phoneNumber || '').trim(),
+        fee: Math.max(0, parseFloat(payload.fee) || 0),
+        transactionType: payload.transactionType || payload.category,
       };
       updateData((prev) => ({ ...prev, expenses: [...prev.expenses, expense] }));
       return expense;
@@ -267,12 +284,16 @@ export function FarmProvider({ children }) {
               ...b,
               calendar: (b.calendar || []).map((c) =>
                 c.id === recordId
-                  ? {
-                      ...c,
-                      date: values.date,
-                      notes: (values.notes || '').trim(),
-                      mortality: Math.max(0, parseInt(values.mortality, 10) || 0),
-                    }
+                  ? (() => {
+                      const dt = values.datetime || values.date || c.datetime || c.date || '';
+                      return {
+                        ...c,
+                        datetime: dt,
+                        date: dt.slice(0, 10),
+                        notes: (values.notes || '').trim(),
+                        mortality: Math.max(0, parseInt(values.mortality, 10) || 0),
+                      };
+                    })()
                   : c
               ),
             })),
@@ -292,6 +313,8 @@ export function FarmProvider({ children }) {
                     quantity: Math.max(0.01, parseFloat(values.quantity) || 0.01),
                     price: Math.max(0, parseFloat(values.price) || 0),
                     batchId: values.batchId || '',
+                    phoneNumber: (values.phoneNumber ?? s.phoneNumber ?? '').trim(),
+                    transactionType: values.transactionType ?? s.transactionType ?? (values.saleType || 'Eggs'),
                   }
                 : s
             ),
@@ -304,12 +327,16 @@ export function FarmProvider({ children }) {
             e.id === recordId
               ? {
                   ...e,
-                  date: values.date,
+                  datetime: values.datetime || values.date || e.datetime,
+                  date: (values.datetime || values.date || e.datetime || e.date || '').slice(0, 10),
                   category: values.category,
                   tags: values.tags || [],
                   amount: Math.max(0, parseFloat(values.amount) || 0),
                   batchId: values.batchId || '',
                   desc: (values.desc || '').trim(),
+                  phoneNumber: (values.phoneNumber ?? e.phoneNumber ?? '').trim(),
+                  fee: Math.max(0, parseFloat(values.fee ?? e.fee) || 0),
+                  transactionType: values.transactionType ?? e.transactionType ?? values.category,
                 }
               : e
           ),
@@ -335,6 +362,31 @@ export function FarmProvider({ children }) {
           return { ...prev, sales: prev.sales.filter((s) => s.id !== recordId) };
         }
         return { ...prev, expenses: prev.expenses.filter((e) => e.id !== recordId) };
+      });
+    },
+    [updateData]
+  );
+
+  // Bulk delete: remove multiple records of the same type in one write.
+  // `type` is 'sale' | 'expense' | 'log'; `ids` is an array of record ids.
+  const removeRecords = useCallback(
+    (type, ids) => {
+      const idSet = new Set(ids || []);
+      if (idSet.size === 0) return;
+      updateData((prev) => {
+        if (type === 'log') {
+          return {
+            ...prev,
+            batches: prev.batches.map((b) => ({
+              ...b,
+              calendar: (b.calendar || []).filter((c) => !idSet.has(c.id)),
+            })),
+          };
+        }
+        if (type === 'sale') {
+          return { ...prev, sales: prev.sales.filter((s) => !idSet.has(s.id)) };
+        }
+        return { ...prev, expenses: prev.expenses.filter((e) => !idSet.has(e.id)) };
       });
     },
     [updateData]
@@ -382,6 +434,7 @@ export function FarmProvider({ children }) {
       addExpense,
       updateRecord,
       removeRecord,
+      removeRecords,
       exportJSON,
       importJSON,
       loadDemoData,
@@ -399,6 +452,7 @@ export function FarmProvider({ children }) {
       addExpense,
       updateRecord,
       removeRecord,
+      removeRecords,
       exportJSON,
       importJSON,
       loadDemoData,

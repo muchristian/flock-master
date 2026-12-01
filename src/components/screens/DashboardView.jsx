@@ -1,8 +1,10 @@
+import { useMemo, useState } from 'react';
 import StatCard from '../widgets/StatCard.jsx';
+import PresetBar from '../widgets/PresetBar.jsx';
 import ExpenseChart from '../charts/ExpenseChart.jsx';
 import FlockChart from '../charts/FlockChart.jsx';
-import { dashboardTotals, recentActivity } from '../../lib/metrics.js';
-import { formatMoney, formatNumber, formatDate } from '../../lib/helpers.js';
+import { dashboardTotals, recentActivity, filterDataByRange } from '../../lib/metrics.js';
+import { formatMoney, formatNumber, formatDateTime, toDatetimeLocal, presetRange } from '../../lib/helpers.js';
 
 const ACTIVITY_ICON = {
   sale: { icon: 'fa-cart-shopping', cls: 'bg-accent-100 text-accent-700' },
@@ -11,8 +13,23 @@ const ACTIVITY_ICON = {
 };
 
 export default function DashboardView({ farmData, storage }) {
-  const totals = dashboardTotals(farmData);
-  const activity = recentActivity(farmData, 8);
+  // Date & time range that scopes the summary cards, charts and activity feed.
+  const [preset, setPreset] = useState('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+
+  const applyPreset = (p) => {
+    setPreset(p);
+    const range = presetRange(p);
+    setFrom(range.from ? `${range.from}T00:00` : '');
+    setTo(range.to ? `${range.to}T23:59` : '');
+  };
+
+  const scoped = useMemo(() => filterDataByRange(farmData, from, to), [farmData, from, to]);
+  const rangeActive = Boolean(from || to);
+
+  const totals = dashboardTotals(scoped);
+  const activity = recentActivity(scoped, 8);
   const profitPositive = totals.netProfit >= 0;
 
   const canSaveToDisk = storage?.supportsDirectoryPicker;
@@ -57,6 +74,36 @@ export default function DashboardView({ farmData, storage }) {
         </div>
       )}
 
+      {/* Date & time range filter for summary + charts */}
+      <div className="card p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <i className="fa-solid fa-calendar-days text-emerald-600" />
+            <span className="text-sm font-bold text-content">Filter summary &amp; charts</span>
+            {rangeActive && (
+              <button
+                type="button"
+                onClick={() => applyPreset('all')}
+                className="text-[11px] font-medium text-content-faint hover:text-rose-600"
+              >
+                <i className="fa-solid fa-xmark mr-1" />Clear
+              </button>
+            )}
+          </div>
+          <PresetBar value={preset} onChange={applyPreset} size="sm" />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+          <div>
+            <label className="block text-[11px] font-semibold text-content-muted mb-1">From (date &amp; time)</label>
+            <input type="datetime-local" value={toDatetimeLocal(from)} onChange={(e) => { setFrom(e.target.value); setPreset('all'); }} className="input !p-2 !text-xs" />
+          </div>
+          <div>
+            <label className="block text-[11px] font-semibold text-content-muted mb-1">To (date &amp; time)</label>
+            <input type="datetime-local" value={toDatetimeLocal(to)} onChange={(e) => { setTo(e.target.value); setPreset('all'); }} className="input !p-2 !text-xs" />
+          </div>
+        </div>
+      </div>
+
       {/* Global metrics grid */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
@@ -70,7 +117,8 @@ export default function DashboardView({ farmData, storage }) {
           label="Total Farm Revenue"
           value={formatMoney(totals.totalRevenue)}
           valueClass="text-emerald-600"
-          hint="From All Batches"
+
+          hint={rangeActive ? 'In selected range' : 'All time'}
           hintClass="text-emerald-600 font-medium"
           icon="fa-solid fa-hand-holding-dollar"
           iconWrap="bg-emerald-100 border-emerald-200 text-emerald-800"
@@ -78,8 +126,6 @@ export default function DashboardView({ farmData, storage }) {
         <StatCard
           label="Total Farm Expenses"
           value={formatMoney(totals.totalExpenses)}
-          valueClass="text-rose-600"
-          hint="Feeds, Tools & Ops"
           hintClass="text-rose-600 font-medium"
           icon="fa-solid fa-receipt"
           iconWrap="bg-rose-100 border-rose-200 text-rose-800"
@@ -102,7 +148,8 @@ export default function DashboardView({ farmData, storage }) {
             <span className="text-xs text-content-faint">RWF</span>
           </div>
           <div className="h-64 relative">
-            <ExpenseChart expenses={farmData.expenses} />
+
+            <ExpenseChart expenses={scoped.expenses} />
           </div>
         </div>
 
@@ -111,8 +158,9 @@ export default function DashboardView({ farmData, storage }) {
             <h3 className="font-bold text-content text-base tracking-tight">Live Birds per Batch</h3>
             <span className="text-xs text-content-faint">Headcount</span>
           </div>
+
           <div className="h-64 relative">
-            <FlockChart batches={farmData.batches} sales={farmData.sales} expenses={farmData.expenses} />
+            <FlockChart batches={scoped.batches} sales={scoped.sales} expenses={scoped.expenses} />
           </div>
         </div>
       </div>
@@ -137,7 +185,6 @@ export default function DashboardView({ farmData, storage }) {
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm text-content truncate">{item.text}</p>
-                    <p className="text-[11px] text-content-faint">{formatDate(item.when)}</p>
                   </div>
                 </div>
                 {item.amount !== 0 && (

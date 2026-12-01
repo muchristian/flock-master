@@ -1,6 +1,24 @@
 // Derived calculations for batches, dashboard totals and charts.
-import { batchAge } from './helpers.js';
+
+import { batchAge, rowDateTime, inDateTimeRange } from './helpers.js';
 import { ALL_BATCHES } from './constants.js';
+
+// Return a copy of the farm data whose sales, expenses and log entries are
+// restricted to an inclusive datetime window. `from`/`to` are datetime-local
+// strings ("YYYY-MM-DDTHH:mm"); empty strings mean "no bound".
+// Batches themselves are kept (a batch is a container, not a dated record),
+// but their `calendar` logs are filtered so mortality/activity respect range.
+export function filterDataByRange({ batches, sales, expenses }, from, to) {
+  if (!from && !to) return { batches, sales, expenses };
+  return {
+    batches: batches.map((b) => ({
+      ...b,
+      calendar: (b.calendar || []).filter((c) => inDateTimeRange(rowDateTime(c), from, to)),
+    })),
+    sales: sales.filter((s) => inDateTimeRange(rowDateTime(s), from, to)),
+    expenses: expenses.filter((e) => inDateTimeRange(rowDateTime(e), from, to)),
+  };
+}
 
 // Sum of expenses tagged directly to a single batch (excluding All-Batches splits).
 export function expenseTotal(batchId, expenses) {
@@ -98,7 +116,6 @@ export function recentActivity({ batches, sales, expenses }, limit = 8) {
   sales.forEach((s) =>
     items.push({
       id: `sale-${s.id}`,
-      when: s.datetime,
       type: 'sale',
       text: `Sale of ${s.quantity} ${s.saleType || 'Eggs'} to ${s.buyer}${
         (s.tags || []).length ? ` · ${s.tags.join(', ')}` : ''
@@ -108,8 +125,9 @@ export function recentActivity({ batches, sales, expenses }, limit = 8) {
   );
   expenses.forEach((e) =>
     items.push({
+
       id: `exp-${e.id}`,
-      when: e.date,
+      when: rowDateTime(e),
       type: 'expense',
       text: `${e.category}: ${e.desc}`,
       amount: -(Number(e.amount) || 0),
@@ -119,7 +137,7 @@ export function recentActivity({ batches, sales, expenses }, limit = 8) {
     (b.calendar || []).forEach((c) =>
       items.push({
         id: `log-${c.id}`,
-        when: c.date,
+        when: rowDateTime(c),
         type: 'log',
         text: `${b.name}: ${c.notes || 'Activity recorded'}${
           c.mortality ? ` (mortality ${c.mortality})` : ''

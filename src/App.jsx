@@ -92,6 +92,7 @@ function Shell() {
             onAddSale={() => setSaleModal({ open: true, batchId: '' })}
             onEdit={handleEdit}
             onDelete={handleDelete}
+            onDeleteMany={farm.removeRecords}
           />
         );
       case 'all-expenses':
@@ -134,6 +135,7 @@ function Shell() {
             onAddLog={farm.addLogEntry}
             onEditLog={(log) => handleEdit('log', log)}
             onDeleteLog={(id) => farm.removeRecord('log', id)}
+            onDeleteLogs={(batchId, ids) => farm.removeRecords('log', ids)}
           />
         );
       default:

@@ -2,34 +2,51 @@ import { useMemo, useState } from 'react';
 import PresetBar from '../widgets/PresetBar.jsx';
 import TableToolbar from '../widgets/TableToolbar.jsx';
 import Pagination from '../widgets/Pagination.jsx';
-import { batchMetrics } from '../../lib/metrics.js';
-import { formatDate, formatMoney, inDateRange, presetRange, sortAndPaginate } from '../../lib/helpers.js';
+import BulkActionBar from '../widgets/BulkActionBar.jsx';
+import { batchMetrics, filterDataByRange } from '../../lib/metrics.js';
+import {
+  formatDate,
+  formatMoney,
+  formatRowDateTime,
+  inDateTimeRange,
+  toDatetimeLocal,
+  presetRange,
+  sortAndPaginate,
+  rowDateTime,
+} from '../../lib/helpers.js';
 
 const SORT_OPTIONS = [
-  { value: 'date', label: 'Date' },
+  { value: 'datetime', label: 'Date & Time' },
   { value: 'mortality', label: 'Mortality' },
   { value: 'notes', label: 'Notes' },
 ];
 
-export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAddLog, onEditLog, onDeleteLog }) {
-  const metrics = batchMetrics(batch, farmData);
+export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAddLog, onEditLog, onDeleteLog, onDeleteLogs }) {
+  // ---- Summary filter (scopes only the metric cards) ----
+  const [summaryPreset, setSummaryPreset] = useState('all');
+  const [summaryFrom, setSummaryFrom] = useState('');
+  const [summaryTo, setSummaryTo] = useState('');
 
-  const [form, setForm] = useState({ date: '', notes: '', mortality: 0 });
-  const [preset, setPreset] = useState('all');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [sortKey, setSortKey] = useState('date');
-  const [sortDir, setSortDir] = useState('desc');
-  const [pageSize, setPageSize] = useState(10);
-  const [page, setPage] = useState(1);
+  const summaryScope = useMemo(
+    () => filterDataByRange(farmData, summaryFrom, summaryTo),
+    [farmData, summaryFrom, summaryTo]
+  );
+  const summaryBatch = useMemo(
+    () => summaryScope.batches.find((b) => b.id === batch.id) || batch,
+    [summaryScope, batch]
+  );
+  const metrics = batchMetrics(summaryBatch, summaryScope);
+  const summaryRangeActive = Boolean(summaryFrom || summaryTo);
 
-  const applyPreset = (p) => {
-    setPreset(p);
+  const applySummaryPreset = (p) => {
+    setSummaryPreset(p);
     const r = presetRange(p);
-    setFrom(r.from);
-    setTo(r.to);
-    setPage(1);
+    setSummaryFrom(r.from ? `${r.from}T00:00` : '');
+    setSummaryTo(r.to ? `${r.to}T23:59` : '');
   };
+
+  // ---- Logger form ----
+  const [form, setForm] = useState({ date: '', notes: '', mortality: 0 });
 
   const submitLog = (e) => {
     e.preventDefault();
@@ -38,8 +55,26 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
     setForm({ date: '', notes: '', mortality: 0 });
   };
 
+  // ---- Activity log filter (table) ----
+  const [preset, setPreset] = useState('all');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [sortKey, setSortKey] = useState('datetime');
+  const [sortDir, setSortDir] = useState('desc');
+  const [pageSize, setPageSize] = useState(10);
+  const [page, setPage] = useState(1);
+  const [selected, setSelected] = useState([]);
+
+  const applyPreset = (p) => {
+    setPreset(p);
+    const r = presetRange(p);
+    setFrom(r.from ? `${r.from}T00:00` : '');
+    setTo(r.to ? `${r.to}T23:59` : '');
+    setPage(1);
+  };
+
   const filteredLogs = useMemo(
-    () => (batch.calendar || []).filter((c) => inDateRange(c.date, from, to)),
+    () => (batch.calendar || []).filter((c) => inDateTimeRange(rowDateTime(c), from, to)),
     [batch.calendar, from, to]
   );
 
@@ -49,6 +84,33 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
     page,
     pageSize,
   });
+
+  // ---- selection ----
+  const pageIds = pageRows.map((c) => c.id);
+  const allOnPage = pageIds.length > 0 && pageIds.every((id) => selected.includes(id));
+  const someOnPage = pageIds.some((id) => selected.includes(id));
+
+  const toggleRow = (id) =>
+    setSelected((sel) => (sel.includes(id) ? sel.filter((x) => x !== id) : [...sel, id]));
+  const togglePage = () =>
+    setSelected((sel) => (allOnPage ? sel.filter((id) => !pageIds.includes(id)) : [...new Set([...sel, ...pageIds])]));
+  const selectAllFiltered = () => setSelected(filteredLogs.map((c) => c.id));
+  const clearSelection = () => setSelected([]);
+
+  const deleteSelected = () => {
+    if (selected.length === 0) return;
+    if (!window.confirm(`Delete ${selected.length} selected log entr${selected.length === 1 ? 'y' : 'ies'}? This cannot be undone.`)) return;
+    if (onDeleteLogs) onDeleteLogs(batch.id, selected);
+    else selected.forEach((id) => onDeleteLog(id));
+    setSelected([]);
+  };
+
+  const deleteOne = (id) => {
+    if (window.confirm('Delete this log entry? This cannot be undone.')) {
+      onDeleteLog(id);
+      setSelected((sel) => sel.filter((x) => x !== id));
+    }
+  };
 
   const metricsCards = [
     { label: 'Batch Age', value: metrics.ageLabel, sub: `${metrics.ageDayLabel} · ${metrics.ageDays} days`, wrap: 'bg-surface-sunken border-line', labelCls: 'text-content-muted', valueCls: 'text-content', subCls: 'text-accent-600' },
@@ -98,6 +160,34 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
           </button>
         </div>
 
+        {/* Summary date & time filter */}
+        <div className="p-3 rounded-xl border border-line bg-surface-sunken">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold text-content-muted uppercase tracking-[0.12em]">
+              <i className="fa-solid fa-filter mr-1.5 text-emerald-600" />
+              Filter summary metrics{summaryRangeActive ? ' (active)' : ''}
+            </span>
+            <div className="flex items-center gap-2">
+              {summaryRangeActive && (
+                <button type="button" onClick={() => applySummaryPreset('all')} className="text-[11px] font-medium text-content-faint hover:text-rose-600">
+                  <i className="fa-solid fa-xmark mr-1" />Clear
+                </button>
+              )}
+              <PresetBar value={summaryPreset} onChange={applySummaryPreset} size="sm" />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 mt-2">
+            <div>
+              <label className="block text-[10px] font-bold text-content-muted uppercase">From (date &amp; time)</label>
+              <input type="datetime-local" value={toDatetimeLocal(summaryFrom)} onChange={(e) => { setSummaryFrom(e.target.value); setSummaryPreset('all'); }} className="input !p-1.5 !text-xs" />
+            </div>
+            <div>
+              <label className="block text-[10px] font-bold text-content-muted uppercase">To (date &amp; time)</label>
+              <input type="datetime-local" value={toDatetimeLocal(summaryTo)} onChange={(e) => { setSummaryTo(e.target.value); setSummaryPreset('all'); }} className="input !p-1.5 !text-xs" />
+            </div>
+          </div>
+        </div>
+
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
           {metricsCards.map((c) => (
             <div key={c.label} className={`p-4 rounded-xl border ${c.wrap}`}>
@@ -109,6 +199,7 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
         </div>
         <p className="text-[11px] text-content-faint -mt-2">
           Batch age is shown as <span className="font-semibold text-content-muted">weeks.day-of-week</span> (e.g. 4.3 = week 4, day 3).
+          {summaryRangeActive && <> Metrics above reflect the selected date &amp; time range.</>}
         </p>
 
         <div className="bg-surface-sunken p-4 rounded-xl border border-line">
@@ -124,11 +215,11 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
             <i className="fa-solid fa-calendar-plus text-emerald-600" />
             <span>Record Action / Mortality</span>
           </h3>
-          <p className="text-xs text-content-muted">Select date to record feeding notes, vaccinations, or bird losses.</p>
+          <p className="text-xs text-content-muted">Select date &amp; time to record feeding notes, vaccinations, or bird losses.</p>
           <form onSubmit={submitLog} className="space-y-3 pt-2">
             <div>
-              <label className="block text-xs font-semibold text-content-muted mb-1">Target Date</label>
-              <input type="date" value={form.date} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} required className="input" />
+              <label className="block text-xs font-semibold text-content-muted mb-1">Date &amp; Time</label>
+              <input type="datetime-local" required value={toDatetimeLocal(form.date)} onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))} className="input text-xs" />
             </div>
             <div>
               <label className="block text-xs font-semibold text-content-muted mb-1">Actions Taken / Vaccination Notes</label>
@@ -156,12 +247,12 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
 
           <div className="grid grid-cols-2 gap-3 p-3 bg-surface-sunken rounded-xl border border-line">
             <div>
-              <label className="block text-[10px] font-bold text-content-muted uppercase">From Date</label>
-              <input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPreset('all'); setPage(1); }} className="input !p-1.5 !text-xs" />
+              <label className="block text-[10px] font-bold text-content-muted uppercase">From (date &amp; time)</label>
+              <input type="datetime-local" value={toDatetimeLocal(from)} onChange={(e) => { setFrom(e.target.value); setPreset('all'); setPage(1); }} className="input !p-1.5 !text-xs" />
             </div>
             <div>
-              <label className="block text-[10px] font-bold text-content-muted uppercase">To Date</label>
-              <input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPreset('all'); setPage(1); }} className="input !p-1.5 !text-xs" />
+              <label className="block text-[10px] font-bold text-content-muted uppercase">To (date &amp; time)</label>
+              <input type="datetime-local" value={toDatetimeLocal(to)} onChange={(e) => { setTo(e.target.value); setPreset('all'); setPage(1); }} className="input !p-1.5 !text-xs" />
             </div>
           </div>
 
@@ -175,11 +266,30 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
             sortOptions={SORT_OPTIONS}
           />
 
+          <BulkActionBar
+            count={selected.length}
+            total={filteredLogs.length}
+            noun="log entry"
+            onSelectAll={selectAllFiltered}
+            onClear={clearSelection}
+            onDelete={deleteSelected}
+          />
+
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm text-content-muted">
               <thead className="bg-surface-sunken text-content-muted text-[11px] font-semibold uppercase tracking-wider border-b border-line">
                 <tr>
-                  <th className="py-2.5 px-3">Date</th>
+                  <th className="py-2.5 px-2 w-10">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all on page"
+                      checked={allOnPage}
+                      ref={(el) => { if (el) el.indeterminate = someOnPage && !allOnPage; }}
+                      onChange={togglePage}
+                      className="h-4 w-4 cursor-pointer accent-emerald-600"
+                    />
+                  </th>
+                  <th className="py-2.5 px-3">Date &amp; Time</th>
                   <th className="py-2.5 px-3">Actions / Notes Recorded</th>
                   <th className="py-2.5 px-3 text-center">Mortality</th>
                   <th className="py-2.5 px-3 text-center">Action</th>
@@ -187,16 +297,25 @@ export default function BatchOverviewView({ batch, farmData, onDeleteBatch, onAd
               </thead>
               <tbody className="divide-y divide-line">
                 {pageRows.length === 0 && (
-                  <tr><td colSpan={4} className="py-6 text-center text-content-faint">No logs found.</td></tr>
+                  <tr><td colSpan={5} className="py-6 text-center text-content-faint">No logs match your filters.</td></tr>
                 )}
                 {pageRows.map((c) => (
-                  <tr key={c.id} className="transition-colors hover:bg-surface-sunken">
-                    <td className="py-2.5 px-3 whitespace-nowrap">{formatDate(c.date)}</td>
+                  <tr key={c.id} className={`transition-colors hover:bg-surface-sunken ${selected.includes(c.id) ? 'bg-emerald-50/60 dark:bg-emerald-100/40' : ''}`}>
+                    <td className="py-2.5 px-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Select log entry"
+                        checked={selected.includes(c.id)}
+                        onChange={() => toggleRow(c.id)}
+                        className="h-4 w-4 cursor-pointer accent-emerald-600"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">{formatRowDateTime(c)}</td>
                     <td className="py-2.5 px-3">{c.notes || '-'}</td>
                     <td className="py-2.5 px-3 text-center">{c.mortality || 0}</td>
                     <td className="py-2.5 px-3 text-center whitespace-nowrap">
                       <button onClick={() => onEditLog(c)} className="text-content-faint hover:text-emerald-600 px-1 transition-colors" title="Edit"><i className="fa-solid fa-pen" /></button>
-                      <button onClick={() => onDeleteLog(c.id)} className="text-content-faint hover:text-rose-600 px-1 transition-colors" title="Delete"><i className="fa-solid fa-trash" /></button>
+                      <button onClick={() => deleteOne(c.id)} className="text-content-faint hover:text-rose-600 px-1 transition-colors" title="Delete"><i className="fa-solid fa-trash" /></button>
                     </td>
                   </tr>
                 ))}

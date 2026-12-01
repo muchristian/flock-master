@@ -1,28 +1,41 @@
 import { useEffect, useState } from 'react';
 import Modal from '../widgets/Modal.jsx';
 import TagPicker from '../widgets/TagPicker.jsx';
-import { EXPENSE_CATEGORIES, EXPENSE_TAGS, SALES_TYPES, SALES_TAGS, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
+import { EXPENSE_CATEGORIES, EXPENSE_TAGS, SALES_TYPES, SALES_TAGS, TRANSACTION_TYPES, ALL_BATCHES, ALL_BATCHES_LABEL } from '../../lib/constants.js';
+import { toDatetimeLocal } from '../../lib/helpers.js';
 
 // Builds an editable draft from the record being edited.
 function makeDraft(type, record) {
   if (type === 'log') {
-    return { date: record.date || '', mortality: record.mortality || 0, notes: record.notes || '' };
+    return {
+      datetime: toDatetimeLocal(record.datetime || record.date || ''),
+      date: record.date || '',
+      mortality: record.mortality || 0,
+      notes: record.notes || '',
+    };
   }
   if (type === 'sale') {
     return {
-      datetime: record.datetime || '',
+      datetime: toDatetimeLocal(record.datetime || ''),
       saleType: record.saleType || 'Eggs',
+      transactionType: record.transactionType || record.saleType || 'Eggs',
       tags: record.tags || [],
       buyer: record.buyer || '',
+      phoneNumber: record.phoneNumber || '',
+
       quantity: record.quantity ?? '',
       price: record.price ?? '',
       batchId: record.batchId || '',
     };
   }
   return {
+    datetime: toDatetimeLocal(record.datetime || record.date || ''),
     date: record.date || '',
     category: record.category || 'Other',
+    transactionType: record.transactionType || record.category || 'Other',
     amount: record.amount ?? '',
+    fee: record.fee ?? '',
+    phoneNumber: record.phoneNumber || '',
     tags: record.tags || [],
     batchId: record.batchId || '',
     desc: record.desc || '',
@@ -66,7 +79,7 @@ export default function EditRecordModal({ open, onClose, onSave, editing, batche
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {type === 'log' && (
             <>
-              {field('Date', 'date', 'date')}
+              {field('Date & Time', 'datetime', 'datetime-local')}
               {field('Mortality Count', 'mortality', 'number', { min: 0, step: 1 })}
               {field('Actions / Notes', 'notes', 'textarea')}
             </>
@@ -83,9 +96,19 @@ export default function EditRecordModal({ open, onClose, onSave, editing, batche
                   ))}
                 </select>
               </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-content-muted">Transaction Type</span>
+                <select value={draft.transactionType} onChange={set('transactionType')} className="input">
+                  {[...new Set([...TRANSACTION_TYPES, draft.transactionType])].filter(Boolean).map((x) => (
+                    <option key={x} value={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
               {field('Customer / Buyer', 'buyer')}
+              {field('Phone Number', 'phoneNumber', 'tel', { required: false })}
               {field('Quantity', 'quantity', 'number', { min: 0.01, step: 0.01 })}
               {field('Total Selling Price (RWF)', 'price', 'number', { min: 0, step: 1 })}
+
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-semibold text-content-muted">Flock Batch (Optional)</span>
                 <select value={draft.batchId} onChange={set('batchId')} className="input">
@@ -110,7 +133,7 @@ export default function EditRecordModal({ open, onClose, onSave, editing, batche
 
           {type === 'expense' && (
             <>
-              {field('Date', 'date', 'date')}
+              {field('Date & Time', 'datetime', 'datetime-local')}
               <label className="block">
                 <span className="mb-1 block text-xs font-semibold text-content-muted">Category</span>
                 <select value={draft.category} onChange={set('category')} className="input">
@@ -119,7 +142,17 @@ export default function EditRecordModal({ open, onClose, onSave, editing, batche
                   ))}
                 </select>
               </label>
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-content-muted">Transaction Type</span>
+                <select value={draft.transactionType} onChange={set('transactionType')} className="input">
+                  {[...new Set([...TRANSACTION_TYPES, draft.transactionType])].filter(Boolean).map((x) => (
+                    <option key={x} value={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
               {field('Amount (RWF)', 'amount', 'number', { min: 0, step: 1 })}
+              {field('Fee (RWF)', 'fee', 'number', { min: 0, step: 1, required: false })}
+              {field('Phone Number', 'phoneNumber', 'tel', { required: false })}
               <label className="block sm:col-span-2">
                 <span className="mb-1 block text-xs font-semibold text-content-muted">Tags (select multiple)</span>
                 <select
